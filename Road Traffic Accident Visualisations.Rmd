@@ -1,0 +1,480 @@
+---
+title: "Road Traffic Accident Visualisations"
+output: html_document
+---
+
+# Coursework 2 - Task 2
+
+## Libraries and importing files
+
+As well as the CSV file, a geojson file containing data on UK local area authorities is imported too. This is used for the geographical charts in this document. Available at: <https://geoportal.statistics.gov.uk/datasets/ons::local-authority-districts-may-2025-boundaries-uk-bgc-v2/about>
+
+```{r}
+
+library (dplyr)
+library (ggplot2)
+library (paletteer)
+library (sf)
+library (tmap)
+
+# will not work without the csv file saved in the current working directory
+stats19data <- read.csv("Data\\dft-road-casualty-statistics-collision-2021.csv")
+
+#requires file to be saved in the current working directory
+uk_LA_boundaries <- read_sf("Data\\LAD_MAY_2025_UK_BGC_V2_1110015208521213948.geojson")
+
+```
+
+------------------------------------------------------------------------
+
+## Initial data cleaning
+
+```{r}
+# initally checking how many times -1 is present in each column
+#from the datasets metadata a value of -1 indicates data missing or out of range
+#so columns that return a high number should be removed 
+stats19data %>% summarise(across(everything(), ~ sum(.x == -1, na.rm = TRUE)))
+
+#Also checking for any NA values in columns
+stats19data %>% summarise(across(everything(), ~ sum(is.na(.))))
+
+```
+
+```{r}
+#creating new dataframe that contains only a selection of the columns
+
+condensedStats19data <- stats19data %>%
+            select(collision_index, longitude, latitude, local_authority_ons_district, police_force,
+            collision_severity, number_of_vehicles, number_of_casualties,
+            date, day_of_week, time, road_type, speed_limit, light_conditions,
+            weather_conditions, road_surface_conditions)
+
+```
+
+### Changing column names
+
+```{r}
+#dyplr rename() is used to change column names in the dataframe to more friendly names
+
+condensedStats19data <- condensedStats19data %>%
+                        rename(collisionID = collision_index,
+                               local_authority = local_authority_ons_district,
+                               severity = collision_severity,
+                               no_Vehicles = number_of_vehicles,
+                               no_Casualties = number_of_casualties ,
+                               day = day_of_week,
+                               light = light_conditions,
+                               weather = weather_conditions,
+                               road_surface = road_surface_conditions
+                               )
+
+```
+
+### Checking for any duplicate rows in the dataset
+
+```{r}
+
+#this code chunk would return a dataframe of rows that are duplicated
+
+condensedStats19data %>%
+  group_by_all() %>% 
+  filter(n()>1) %>% #selects the groups (unique rows) that appear more than once
+  ungroup()
+
+#the returned df is empty, so there are no duplicated rows
+#if there were duplicated rows the line below could be used to remove them:
+#condensedStats19data <- condensedStats19data %>% distinct()
+
+```
+
+### Searching for missing / unusable values and replacing them
+
+```{r}
+#removing Rows where longitude and latitude are NA
+#collisions must have a location where they've taken place
+
+condensedStats19data <- condensedStats19data %>%
+  filter(
+    !(is.na(latitude) & is.na(longitude))
+  )
+
+```
+
+```{r}
+#repeating the -1 check from above on the new dataframe
+
+condensedStats19data %>% 
+summarise(across(everything(), ~ sum(.x == -1, na.rm = TRUE)))
+#now only light, weather and road surface conditions contain missing values
+
+#As well as -1 representing missing values in the dataset, 
+#road_surface, weather and road_type can have the value 9 representing unknown(self reported) data
+
+#checking for a value of 9 in those selected columns
+condensedStats19data %>% 
+summarise(across(c(road_surface,weather, road_type), ~ sum(.x == 9, na.rm = TRUE)))
+
+```
+
+Both of these values (-1 and 9) are unlikely to be helpful in identifying trends and therefore need changing to more suitable values. For all columns except road_type these values are replaced with the mean value, truncated to remove any decimal places.
+
+Road_type's truncated mean is 5, which is not one of the possible road_type values, so the values are instead changed to the most frequent road_type value which is 6.
+
+```{r}
+#mutating the values and saving them to a new dataframe
+
+cleanStats19data <- condensedStats19data %>%
+mutate(
+light = ifelse(light == -1, trunc(mean(light)), light),
+weather = ifelse(weather == -1, trunc(mean(weather)), weather),
+road_surface = ifelse(road_surface == -1, trunc(mean(road_surface)), road_surface),
+weather = ifelse(weather == 9, trunc(mean(weather)), weather),
+road_surface = ifelse(road_surface == 9, trunc(mean(road_surface)), road_surface),
+road_type = ifelse(road_type == 9, "6", road_type),
+)
+
+```
+
+### Changing data-types
+
+Many of the columns contain numeric values, which are codes related to text values in the metadata these will be converted back to the original values, to provide greater readability to any visualizations.
+
+```{r}
+#police_force
+
+#using a vector as a lookup table rather than one large recode() line
+pfNames_vector <- c(
+  "1" = "Metropolitan Police", "3" = "Cumbria", "4" = "Lancashire",
+  "5" = "Merseyside", "6" = "Greater Manchester", "7" = "Cheshire",
+  "10" = "Northumbria", "11" = "Durham", "12" = "North Yorkshire",
+  "13" = "West Yorkshire", "14" = "South Yorkshire", "16" = "Humberside",
+  "17" = "Cleveland", "20" = "West Midlands", "21" = "Staffordshire",
+  "22" = "West Mercia", "23" = "Warwickshire", "30" = "Derbyshire",
+  "31" = "Nottinghamshire", "32" = "Lincolnshire", "33" = "Leicestershire",
+  "34" = "Northamptonshire", "35" = "Cambridgeshire", "36" = "Norfolk",
+  "37" = "Suffolk", "40" = "Bedfordshire", "41" = "Hertfordshire",
+  "42" = "Essex", "43" = "Thames Valley", "44" = "Hampshire",
+  "45" = "Surrey", "46" = "Kent", "47" = "Sussex", "48" = "City of London",
+  "50" = "Devon and Cornwall", "52" = "Avon and Somerset",
+  "53" = "Gloucestershire", "54" = "Wiltshire", "55" = "Dorset",
+  "60" = "North Wales", "61" = "Gwent", "62" = "South Wales",
+  "63" = "Dyfed-Powys", "91" = "Northern", "92" = "Grampian",
+  "93" = "Tayside", "94" = "Fife", "95" = "Lothian and Borders",
+  "96" = "Central", "97" = "Strathclyde", "98" = "Dumfries and Galloway",
+  "99" = "Police Scotland"
+)
+
+cleanStats19data <- cleanStats19data %>%
+                    mutate(
+                      police_force = as.character(police_force),
+                      police_force = pfNames_vector[police_force]
+                    )
+
+#severity, day, road_type, light, weather, road_surface
+
+#these variables can have values replaced within one mutate()
+#as they have much fewer options than police_force
+
+cleanStats19data <- cleanStats19data %>%
+mutate(
+    severity = recode(severity,"1" = "Fatal", "2" = "Serious", "3" = "Slight"),
+    day = recode(day, "1" = "Sunday", "2" = "Monday", "3" = "Tuesday",
+       "4" = "Wednesday", "5" = "Thursday", "6" = "Friday", "7" = "Saturday"),
+    road_type = recode(road_type,"1" = "Roundabout","2" = "One way street",
+             "3" = "Dual carriageway", "6" = "Single carriageway",
+             "7" = "Slip road", "12" = "One way street / slip road"),
+    light = recode(light, "1" = "Daylight", "4" = "Darkness - lights lit",
+         "5" = "Darkness - lights unlit", "6" = "Darkness - no  lighting",
+         "7" = "Darkness - lighting unknown"),
+    road_surface = recode(road_surface,"1" = "Dry", "2" = "Wet or damp",
+          "3" = "Snow", "4" = "Frost or ice", "5" = "Flood over 3cm. deep",
+          "6" = "Oil or diesel", "7" = "Mud"),
+    weather = recode(weather,"1" = "Fine no high winds", 
+         "2" = "Raining no high winds","3" = "Snowing no high winds", 
+         "4" = "Fine + high winds", "5" = "Raining + high winds", 
+         "6" = "Snowing + high winds", "7" = "Fog or mist", "8" = "Other")
+    )
+
+```
+
+### Converting characters to Factors
+
+```{r}
+#Now that these variables are no longer numeric
+#we need to ensure they are factors rather than characters
+
+finalStats19data <- cleanStats19data %>%
+                    mutate(
+                      police_force = as.factor(police_force),
+                      road_surface = as.factor(road_surface),
+                      severity = as.factor(severity),
+                      day = as.factor(day),
+                      road_type = as.factor(road_type),
+                      light = as.factor(light),
+                      weather = as.factor(weather)
+                    )
+
+#Summary of the final dataframe
+#output may need to be shown in new window due to number of column names
+summary(finalStats19data)
+```
+
+This summary shows that all values fit within the specified categories for each column name. With no missing or unusable values.
+
+------------------------------------------------------------------------
+
+## Visualizing Data
+
+Now that the data has been cleaned and formatted, some initial visualizations can be made to explore some trends in the dataset.
+
+### Bar chart
+
+This faceted bar chart shows the number of collisions for each collision severity level, across each of the road types.
+
+```{r}
+#plotting the bar chart
+
+pd <- position_dodge(width = 0.9) #defining the position adjustment for bars and labels
+
+severityBarChart <- ggplot(finalStats19data, aes(x = severity, fill = severity)) +
+    geom_bar(position = pd) +
+    geom_text(
+      aes(y= after_stat(count),label = after_stat(count)),
+      stat = "count",
+      position = pd,
+      vjust = -0.5,
+      size = 2.5
+    ) +
+    facet_wrap(~ road_type, nrow = 1)+
+  
+    scale_fill_paletteer_d("nbapalettes::supersonics_holiday") +
+    
+    labs(
+      title = "Severity of Collisions by Road Type",
+      x = "", 
+      y = "Number of Collisions",
+      fill = "Collision Severity"
+    ) +
+    theme_bw()+
+    theme(
+      plot.title = element_text(hjust = 0.5, size = 16, face = "bold"),
+      axis.title = element_text(size = 14),
+      axis.text.x = element_blank(),
+      panel.background = element_rect(fill ="lightgrey"),
+      legend.position = "bottom",
+      legend.background = element_rect(fill = "lightgrey"),
+      strip.text = element_text(size = 10),
+      strip.background = element_rect(fill = "lightgrey")
+    )
+
+#displaying the chart
+severityBarChart
+```
+
+### Scatter plot
+
+This simple scatter plot shows the collision frequency based on weather conditions and road surface conditions
+
+First creating a smaller DF to plot:
+
+```{r}
+
+#create a df of just weather conditions road conditions and a count of each combination
+sPlotData <- finalStats19data %>%
+          count(weather, road_surface)
+#adding a log_n column to better show variance between points
+sPlotData <- sPlotData %>%
+          mutate(
+            log_n = log(n)
+          )
+```
+
+Plotting the chart:
+
+```{r}
+ggplot(sPlotData, aes(x=weather, y=road_surface))+
+  geom_point(aes(col = log_n), size = 7.5)+
+  scale_color_viridis_c(
+    name = "Number of\nCollisions",
+    labels = function(x) round(exp(x)) 
+    #this line reverses the log to provide actual collision counts as the 
+    #legend scale numbers
+  )+
+
+  labs(
+    title = "Frequency of Collisions based on Road and Weather Conditions",
+    x = "Weather Conditions",
+    y = "Road Surface Conditions"
+  )+
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+    axis.title = element_text(size = 12),
+    axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1),
+    panel.background = element_rect(fill = "lightgrey")
+  )
+  
+```
+
+### Heatmap
+
+This static heatmap shows the same data as the scatter plot above, but in a much more visually clean way. It also includes the exact number of collisions for each tile.
+
+```{r}
+#creating a new df of the dataset with just weather, road_surface and a count
+tile_data <- finalStats19data %>%
+        count(weather,road_surface)
+
+#including a column for log of count
+tile_data <- tile_data %>%
+    mutate(
+      log_n =(log(n))
+    )
+```
+
+```{r}
+#plotting the tiles
+ggplot(tile_data, aes(x=weather, y= road_surface, fill = log_n)) +
+  geom_tile(show.legend = FALSE)+
+  geom_text( #adding labels of their actual counts
+    aes(label = n),
+    col = "black",
+  )+
+  scale_fill_viridis_c(
+  )+
+  labs(
+    title = "Frequency of Collisions based on Road and Weather Conditions",
+    x = "Weather Conditions",
+    y = "Road Surface Conditions"
+  )+
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 1, size = 14, face = "bold"),
+    axis.title = element_text(size = 14),
+    axis.text.x = element_text(angle = 45, vjust = 1, hjust = 1)
+    )
+ 
+
+```
+
+### Dot map showing individual collisions across Greater Manchester
+
+Data manipulation prior to plotting
+
+```{r}
+#initially defining the GM area codes taken from the dataset's metadata
+
+gm_localAreas <- c("E08000001","E08000002","E08000003","E08000004",
+                   "E08000005","E08000006","E08000007","E08000008",
+                   "E08000009","E08000010")
+
+#filtering the whole UK local authorities geography dataset to just GM areas
+gManchester_sf <- uk_LA_boundaries %>%
+    filter(LAD25CD %in% gm_localAreas)
+
+#converting the final dataframe to a spatial object based on the coordinates
+collision_sf <- st_as_sf(
+    finalStats19data,
+    coords = c("longitude","latitude"),
+    crs = 4326 
+)
+#filtering the dataset to just those collisions within the GM Local Authorities
+collision_gm_sf <- collision_sf %>%
+  filter(local_authority %in% gm_localAreas)
+```
+
+Plotting Dot Map
+
+```{r}
+#Plotting the chart
+tmap_mode("plot")
+
+gManchesterDotMap <- 
+  
+  #First plotting the underlying map
+  tm_shape(gManchester_sf) +
+    tm_polygons(
+      fill = "lightgray",
+      col = "black",
+      lwd = 2,
+      fill_alpha = 0.5
+      ) +
+ 
+  #Plotting the dots for collisions
+  tm_shape(collision_gm_sf) +
+    tm_dots(
+      fill = "severity",
+      fill.scale = tm_scale_categorical(
+        values = "tableau.classic_traffic_light"),
+      size = 0.25,
+      fill_alpha = 0.7,
+      fill.legend = tm_legend(
+        title = "Severity",
+        title.align = "center",
+        title.size = 1,
+        size = 0.75,
+        text.size = 0.75)
+    ) +
+  tm_layout(asp = 0, frame = FALSE)+
+  tm_title("Dot Map of Collisions in Greater Manchester")
+
+
+gManchesterDotMap
+```
+
+### Choropleth map of collisions in Greater Manchester
+
+Some data manipulation is needed before plotting the map. Reducing the whole dataset down to just local area code and number of collisions in the dataframe collisionArea_summary.
+
+```{r}
+#initially defining the GM area codes taken from the dataset's metadata
+
+gm_localAreas <- c("E08000001","E08000002","E08000003","E08000004",
+                   "E08000005","E08000006","E08000007","E08000008",
+                   "E08000009","E08000010")
+
+#filtering the whole UK local authorities dataset to just GM areas
+gManchester_sf <- uk_LA_boundaries %>%
+    filter(LAD25CD %in% gm_localAreas)
+
+#creating a summary of our dataset for number of collisions per LA area
+collisionArea_summary <- finalStats19data %>%
+    group_by(local_authority) %>%
+    summarise(
+        Total_Collisions = n() #count the number of rows per LA code
+    ) %>%
+    ungroup()
+#this summary provides two columns local_authority code and total collisions
+
+#joining the summary table onto the greater Manchester shapefile
+
+GMdata <- gManchester_sf %>%
+  left_join(
+    collisionArea_summary,
+    by = c("LAD25CD" = "local_authority") 
+    #using the LA codes to join the collision summary to the geographical data
+  )
+```
+
+Plotting
+
+```{r}
+tmap_mode("plot")
+
+gm_map <- tm_shape(GMdata) +
+  tm_polygons(
+    fill = "Total_Collisions",
+    fill.scale = tm_scale_continuous(values = "-viridis"),
+    fill.legend = tm_legend(
+      title = "Number of\n Collisions", 
+      title.align = "center"),
+    lwd = 1
+  ) +
+  tm_text("LAD25NM", size = 0.7, col = "black", bgcol = "#f3f6f4") +
+  tm_layout(asp = 0, frame = FALSE)+
+  tm_title("Collision count per Area in Greater Manchester")
+  
+
+gm_map
+
+```
