@@ -14,7 +14,13 @@ A collection of self-contained Python and R tasks demonstrating data visualisati
 
 - **`R Shiny Dashboard.R`**: Extends the traffic accident analysis into an interactive R Shiny dashboard covering UK-wide data. Video demonstration below:
 
-  [![R Shiny Dashboard Demo](https://img.youtube.com/vi/ne-5isIIbDw/0.jpg)](https://www.youtube.com/watch?v=ne-5isIIbDw)
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=ne-5isIIbDw">
+    <img src="https://img.youtube.com/vi/ne-5isIIbDw/0.jpg" alt="R Shiny Dashboard Demo" width="420">
+  </a>
+  <br>
+  <em>R Shiny Dashboard Demo</em>
+</p>
 
 ### Python Notebooks
 - **`Adult Dataset Mining and Visualisation.ipynb`**: Explores the 1994 US Census Adult dataset (`>$50k` income) with distribution plots, correlation heatmaps, PCA scree plots, feature selection, Logistic Regression, and Random Forest comparisons with ROC plots and confusion matrices.
