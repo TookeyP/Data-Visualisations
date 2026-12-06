@@ -3,8 +3,6 @@ title: "Road Traffic Accident Visualisations"
 output: html_document
 ---
 
-# Coursework 2 - Task 2
-
 ## Libraries and importing files
 
 As well as the CSV file, a geojson file containing data on UK local area authorities is imported too. This is used for the geographical charts in this document. Available at: <https://geoportal.statistics.gov.uk/datasets/ons::local-authority-districts-may-2025-boundaries-uk-bgc-v2/about>
