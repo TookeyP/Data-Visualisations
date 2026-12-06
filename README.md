@@ -10,7 +10,7 @@ A collection of self-contained Python and R tasks demonstrating data visualisati
   
 | Choropleth Map | Dot Map |
 | :---: | :---: | 
-| <img src="./Images/Choropleth%20Map%20of%20collisions" alt="Choropleth Map of GM collisions" width="600"> | <img src="./Images/Dot%20Map%20of%20collisions" alt="Dot Map of collisions" width="600"> |
+| <img src="./Images/Choropleth%20Map%20of%20collisions.png" alt="Choropleth Map of GM collisions" width="600"> | <img src="./Images/Dot%20Map%20of%20collisions.png" alt="Dot Map of collisions" width="600"> |
 
 - **`R Shiny Dashboard.R`**: Extends the traffic accident analysis into an interactive R Shiny dashboard covering UK-wide data. Video demonstration below:
 
